@@ -71,12 +71,18 @@ function place(a){
   return a;
 }
 async function fetchAircraft(){
-  const urls=[`https://api.adsb.lol/v2/point/${cfg.lat}/${cfg.lon}/${cfg.r}`,`https://api.airplanes.live/v2/point/${cfg.lat}/${cfg.lon}/${cfg.r}`];
+  const p=`${cfg.lat}/${cfg.lon}/${cfg.r}`;
+  const urls=[`https://api.airplanes.live/v2/point/${p}`,`https://api.adsb.lol/v2/point/${p}`,`https://api.adsb.one/v2/point/${p}`];
+  const errs=[];
   for(const u of urls){
-    try{const r=await fetch(u);if(!r.ok)continue;const j=await r.json();
-      return (j.ac||[]).filter(a=>a.lat!=null&&a.lon!=null&&a.alt_baro!=='ground').map(place).sort((a,b)=>a.d-b.d);
-    }catch(e){}
+    const host=u.split('/')[2];
+    let j;
+    try{const r=await fetch(u);if(!r.ok){errs.push(host+': HTTP '+r.status);continue}j=await r.json();}
+    catch(e){errs.push(host+': '+(e.message||'blocked'));continue}
+    const ac=j.ac||j.aircraft||[];
+    return ac.filter(a=>a.lat!=null&&a.lon!=null&&a.alt_baro!=='ground').map(place).sort((a,b)=>a.d-b.d);
   }
+  window.lastErr=errs.join(' | ');
   return null;
 }
 async function lookupRoute(a){
@@ -103,7 +109,7 @@ function radar(list){
 }
 function render(list){
   const app=$('#app');
-  if(list===null){app.innerHTML='<div class="empty">Can&rsquo;t reach the flight data feed. Retrying&hellip;</div>';return;}
+  if(list===null){app.innerHTML='<div class="empty">Can&rsquo;t reach the flight data feed. Retrying&hellip;<br><small style="font-size:.3em;color:var(--dim)">'+(window.lastErr||'')+'</small></div>';return;}
   if(!list.length){app.innerHTML=`<div class="empty">No aircraft within ${cfg.r} nm right now.<br><small style="font-size:.5em">Checking every few seconds</small></div>`;return;}
   const a=list[0],cs=(a.flight||'').trim()||a.hex.toUpperCase(),rt=routes[cs];
   const alt=typeof a.alt_baro==='number'?a.alt_baro.toLocaleString()+' ft':'n/a';
