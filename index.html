@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Overhead</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;700&family=Barlow:wght@400;500&display=swap">
+<style>
+:root{--bg:#0f1a2c;--panel:#162338;--ink:#f3efe4;--dim:#8c9bb3;--hot:#ffb000;--cool:#5ec8c0;--line:#2a3b57;color-scheme:dark}
+*{box-sizing:border-box;margin:0}
+html,body{height:100%;background:var(--bg);color:var(--ink);font-family:Barlow,system-ui,sans-serif;overflow:hidden}
+body{display:grid;grid-template-columns:1.25fr 1fr;gap:2vmin;padding:3vmin;cursor:none}
+@media (max-aspect-ratio:1/1){body{grid-template-columns:1fr;grid-template-rows:auto 1fr;overflow:auto}}
+.main{display:flex;flex-direction:column;justify-content:space-between;min-width:0}
+.call{font:700 min(17vw,26vh) /0.9 "Barlow Condensed",Impact,sans-serif;color:var(--hot);letter-spacing:.01em}
+.route{font:500 min(8vw,11vh)/1 "Barlow Condensed",sans-serif;margin-top:1.5vmin}
+.route i{font-style:normal;color:var(--dim);padding:0 .25em}
+.type{font-size:min(3.4vw,4.6vh);color:var(--cool);margin-top:1vmin}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:2vmin;margin-top:3vmin}
+.stat{border-top:2px solid var(--line);padding-top:1vmin}
+.stat b{display:block;font:700 min(6vw,8.5vh)/1 "Barlow Condensed",sans-serif}
+.stat span{font-size:min(2.2vw,3vh);color:var(--dim)}
+.side{display:flex;flex-direction:column;gap:2vmin;min-height:0}
+.radar{flex:1;min-height:0;background:var(--panel);border-radius:2vmin;display:grid;place-items:center}
+svg{width:100%;height:100%}
+.list{font-size:min(2.4vw,3.2vh);color:var(--dim);display:grid;gap:.6vh}
+.list div{display:flex;justify-content:space-between;border-bottom:1px solid var(--line);padding-bottom:.6vh}
+.list b{color:var(--ink);font-weight:500}
+.empty{grid-column:1/-1;align-self:center;text-align:center;font:500 min(7vw,10vh)/1.1 "Barlow Condensed",sans-serif;color:var(--dim)}
+#gear{position:fixed;right:1.5vmin;bottom:1.5vmin;background:none;border:0;color:var(--dim);font-size:22px;opacity:.5;cursor:pointer}
+#setup{position:fixed;inset:0;background:rgba(15,26,44,.97);display:none;place-items:center;cursor:auto;z-index:5}
+#setup.on{display:grid}
+.card{width:min(92vw,420px);display:grid;gap:12px}
+.card h1{font:700 40px "Barlow Condensed",sans-serif;color:var(--hot)}
+.card p{color:var(--dim);font-size:15px;line-height:1.4}
+.card label{display:grid;gap:4px;font-size:14px;color:var(--dim)}
+.card input{font:inherit;font-size:18px;padding:10px;border-radius:8px;border:1px solid var(--line);background:var(--panel);color:var(--ink)}
+.card button{font:500 18px Barlow,sans-serif;padding:12px;border-radius:8px;border:0;cursor:pointer;background:var(--hot);color:#1a1200}
+.card button.alt{background:var(--panel);color:var(--ink);border:1px solid var(--line)}
+button:focus-visible,input:focus-visible{outline:3px solid var(--cool)}
+</style>
+</head>
+<body>
+<div id="app" style="display:contents"></div>
+<button id="gear" aria-label="Settings">&#9881;</button>
+<div id="setup"><div class="card">
+  <h1>Set your location</h1>
+  <p>Flights within the radius you choose will show up here. Settings stay on this device.</p>
+  <button class="alt" id="geo">Use this device&rsquo;s location</button>
+  <label>Latitude<input id="lat" inputmode="decimal" placeholder="40.6413"></label>
+  <label>Longitude<input id="lon" inputmode="decimal" placeholder="-73.7781"></label>
+  <label>Radius in nautical miles<input id="rad" inputmode="numeric" value="15"></label>
+  <button id="save">Start tracking</button>
+  <p id="msg"></p>
+</div></div>
+<script>
+const $=s=>document.querySelector(s);
+const TYPES={A319:'Airbus A319',A320:'Airbus A320',A20N:'Airbus A320neo',A321:'Airbus A321',A21N:'Airbus A321neo',A332:'Airbus A330-200',A333:'Airbus A330-300',A359:'Airbus A350-900',A388:'Airbus A380',B737:'Boeing 737',B738:'Boeing 737-800',B739:'Boeing 737-900',B38M:'Boeing 737 MAX 8',B744:'Boeing 747-400',B748:'Boeing 747-8',B752:'Boeing 757-200',B763:'Boeing 767-300',B772:'Boeing 777-200',B77W:'Boeing 777-300ER',B788:'Boeing 787-8',B789:'Boeing 787-9',E170:'Embraer 170',E175:'Embraer 175',E190:'Embraer 190',CRJ2:'CRJ-200',CRJ7:'CRJ-700',CRJ9:'CRJ-900',DH8D:'Dash 8 Q400',AT76:'ATR 72',C172:'Cessna 172',C208:'Cessna Caravan',PC12:'Pilatus PC-12',R44:'Robinson R44',EC35:'Airbus H135'};
+const q=new URLSearchParams(location.search);
+let cfg=JSON.parse(localStorage.getItem('overhead')||'null')||{};
+if(q.get('lat')&&q.get('lon'))cfg={lat:+q.get('lat'),lon:+q.get('lon'),r:+(q.get('r')||15)};
+const routes={};
+const DIRS=['N','NE','E','SE','S','SW','W','NW'];
+const compass=d=>DIRS[Math.round(d/45)%8];
+const rad=x=>x*Math.PI/180;
+
+function place(a){
+  const dy=(a.lat-cfg.lat)*60,dx=(a.lon-cfg.lon)*60*Math.cos(rad(cfg.lat));
+  a.dx=dx;a.dy=dy;a.d=Math.hypot(dx,dy);
+  a.brg=(Math.atan2(dx,dy)*180/Math.PI+360)%360;
+  return a;
+}
+async function fetchAircraft(){
+  const urls=[`https://api.adsb.lol/v2/point/${cfg.lat}/${cfg.lon}/${cfg.r}`,`https://api.airplanes.live/v2/point/${cfg.lat}/${cfg.lon}/${cfg.r}`];
+  for(const u of urls){
+    try{const r=await fetch(u);if(!r.ok)continue;const j=await r.json();
+      return (j.ac||[]).filter(a=>a.lat!=null&&a.lon!=null&&a.alt_baro!=='ground').map(place).sort((a,b)=>a.d-b.d);
+    }catch(e){}
+  }
+  return null;
+}
+async function lookupRoute(a){
+  const cs=(a.flight||'').trim();
+  if(!cs||cs in routes)return;
+  routes[cs]=null;
+  try{
+    const r=await fetch('https://api.adsb.lol/api/0/routeset',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({planes:[{callsign:cs,lat:a.lat,lng:a.lon}]})});
+    const j=await r.json();const code=j&&j[0]&&j[0]._airport_codes_iata;
+    if(code&&code!=='unknown')routes[cs]=code.split('-');
+  }catch(e){}
+}
+function radar(list){
+  const s=88/cfg.r;let g='';
+  [1,.66,.33].forEach(f=>g+=`<circle r="${88*f}" fill="none" stroke="var(--line)"/>`);
+  g+=`<path d="M0-88V88M-88 0H88" stroke="var(--line)"/><circle r="3" fill="var(--cool)"/>`;
+  g+=`<text y="-92" text-anchor="middle" font-size="7" fill="var(--dim)">N</text>`;
+  list.slice(0,12).forEach((a,i)=>{
+    const x=a.dx*s,y=-a.dy*s,c=i?'var(--cool)':'var(--hot)',k=i?1:1.5;
+    g+=`<g transform="translate(${x} ${y}) rotate(${a.track||0}) scale(${k})"><path d="M0-6L4 5L0 3L-4 5Z" fill="${c}"/></g>`;
+    if(i<4)g+=`<text x="${x+8}" y="${y+3}" font-size="7" fill="${c}">${(a.flight||a.hex).trim()}</text>`;
+  });
+  return `<svg viewBox="-100 -100 200 200" font-family="Barlow,sans-serif">${g}</svg>`;
+}
+function render(list){
+  const app=$('#app');
+  if(list===null){app.innerHTML='<div class="empty">Can&rsquo;t reach the flight data feed. Retrying&hellip;</div>';return;}
+  if(!list.length){app.innerHTML=`<div class="empty">No aircraft within ${cfg.r} nm right now.<br><small style="font-size:.5em">Checking every few seconds</small></div>`;return;}
+  const a=list[0],cs=(a.flight||'').trim()||a.hex.toUpperCase(),rt=routes[cs];
+  const alt=typeof a.alt_baro==='number'?a.alt_baro.toLocaleString()+' ft':'n/a';
+  const type=TYPES[a.t]||a.t||'Unknown type';
+  const route=rt?`${rt[0]}<i>to</i>${rt[rt.length-1]}`:'&nbsp;';
+  app.innerHTML=`
+  <section class="main"><div>
+    <div class="call">${cs}</div>
+    <div class="route">${route}</div>
+    <div class="type">${type}${a.r?' &middot; '+a.r:''}</div></div>
+    <div class="stats">
+      <div class="stat"><b>${alt}</b><span>Altitude</span></div>
+      <div class="stat"><b>${a.gs!=null?Math.round(a.gs)+' kt':'n/a'}</b><span>Ground speed</span></div>
+      <div class="stat"><b>${a.d.toFixed(1)} nm ${compass(a.brg)}</b><span>From you</span></div>
+    </div></section>
+  <aside class="side"><div class="radar">${radar(list)}</div>
+    <div class="list">${list.slice(1,5).map(x=>`<div><b>${(x.flight||x.hex).trim()}</b><span>${typeof x.alt_baro==='number'?x.alt_baro.toLocaleString()+' ft':''} &middot; ${x.d.toFixed(1)} nm ${compass(x.brg)}</span></div>`).join('')}</div>
+  </aside>`;
+}
+async function tick(){
+  const list=await fetchAircraft();render(list);
+  if(list&&list.length){await lookupRoute(list[0]);render(list);}
+}
+let timer;
+function start(){
+  $('#setup').classList.remove('on');
+  clearInterval(timer);tick();timer=setInterval(tick,8000);
+  try{navigator.wakeLock&&navigator.wakeLock.request('screen')}catch(e){}
+}
+$('#gear').onclick=()=>{$('#lat').value=cfg.lat||'';$('#lon').value=cfg.lon||'';$('#rad').value=cfg.r||15;$('#setup').classList.add('on')};
+$('#geo').onclick=()=>{
+  $('#msg').textContent='Finding your location...';
+  navigator.geolocation?navigator.geolocation.getCurrentPosition(p=>{$('#lat').value=p.coords.latitude.toFixed(4);$('#lon').value=p.coords.longitude.toFixed(4);$('#msg').textContent='Location found. Tap Start tracking.'},
+    ()=>$('#msg').textContent='Location is blocked here. Type your coordinates instead.'):$('#msg').textContent='Location is not available here. Type your coordinates instead.';
+};
+$('#save').onclick=()=>{
+  const lat=parseFloat($('#lat').value),lon=parseFloat($('#lon').value),r=parseInt($('#rad').value)||15;
+  if(isNaN(lat)||isNaN(lon)){$('#msg').textContent='Enter both latitude and longitude.';return}
+  cfg={lat,lon,r:Math.min(r,100)};
+  try{localStorage.setItem('overhead',JSON.stringify(cfg))}catch(e){}
+  start();
+};
+cfg.lat!=null?start():$('#setup').classList.add('on');
+</script>
+</body>
+</html>
