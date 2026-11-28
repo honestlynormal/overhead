@@ -72,7 +72,7 @@ function place(a){
 }
 async function fetchAircraft(){
   const p=`${cfg.lat}/${cfg.lon}/${cfg.r}`;
-  const urls=[`https://api.airplanes.live/v2/point/${p}`,`https://api.adsb.lol/v2/point/${p}`,`https://api.adsb.one/v2/point/${p}`];
+  const urls=[`https://opendata.adsb.fi/api/v2/lat/${cfg.lat}/lon/${cfg.lon}/dist/${cfg.r}`,`https://api.adsb.lol/v2/point/${p}`,`https://api.adsb.one/v2/point/${p}`];
   const errs=[];
   for(const u of urls){
     const host=u.split('/')[2];
